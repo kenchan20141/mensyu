@@ -2254,7 +2254,7 @@ translateBtn.disabled = false;
 aiSearchBtn.disabled = false;
 }
 
-// --- API Calling ---
+// --- API Calling Function (修訂版) ---
 async function callApi(prompt) {
     // 檢查 API_KEYS 陣列是否為空
     if (API_KEYS.length === 0 || !API_KEYS[0]) {
@@ -2267,9 +2267,10 @@ async function callApi(prompt) {
     try {
         const response = await fetch(API_URL, {
             method: 'POST',
+            mode: 'cors', // 確保跨域請求正確
             headers: {
                 'Content-Type': 'application/json',
-                'Authorization': `Bearer ${apiKey}` // 使用隨機抽取的 apiKey
+                'Authorization': `Bearer ${apiKey}`
             },
             body: JSON.stringify({
                 model: MODEL,
@@ -2277,18 +2278,41 @@ async function callApi(prompt) {
                     role: "user",
                     content: prompt
                 }],
-                temperature: 0.5,
-                max_tokens: 4000
+                // 調整 temperature，部分 DeepSeek 節點對 0.5 較敏感，0.7 較為通用
+                temperature: 0.7, 
+                max_tokens: 8000,
+                // ★★★ 關鍵修訂：加入隨機 Seed ★★★
+                // Pollinations 經常因為缺少此參數或緩存問題回傳 400
+                seed: Math.floor(Math.random() * 1000000) 
             })
         });
-        if (!response.ok) throw new Error(`API 請求失敗: ${response.status}`);
+
+        // ★★★ 關鍵修訂：解析 400 錯誤的具體內容 ★★★
+        if (!response.ok) {
+            let errorDetails = "";
+            try {
+                // 嘗試讀取後端回傳的錯誤文字
+                errorDetails = await response.text(); 
+            } catch (e) {
+                errorDetails = "無法讀取錯誤詳細資訊";
+            }
+            
+            console.error(`API 請求失敗詳細資訊 (Status ${response.status}):`, errorDetails);
+            
+            // 如果錯誤訊息包含 "model"，可能是後端暫時找不到該模型映射
+            throw new Error(`API 請求失敗 (${response.status}): ${errorDetails}`);
+        }
+
         const data = await response.json();
-        if (data.error) throw new Error(`API 返回錯誤: ${data.error.message}`);
+        
+        if (data.error) {
+            throw new Error(`API 返回錯誤: ${data.error.message}`);
+        }
+        
         return data;
+        
     } catch (error) {
-        // 將原始錯誤向上拋出，由 callApiWithRetry 函式來決定是否重試。
-        // 每次重試時，都會重新執行此函式並再次隨機抽取一個 Key。
-        console.error('API 調用錯誤:', error);
+        console.error('API 調用發生異常:', error);
         throw error;
     }
 }
