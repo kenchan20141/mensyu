@@ -1839,17 +1839,9 @@ transform: scale(1.1);
 <script>
 // API 配置信息
 
-	const API_KEYS = [
-   "pk_D77NeM4n6GnNCYbo",
-"pk_c17y17tQ3BY71cpd",
-"pk_Ax3rRTHkrdTQVIGD",
-"pk_dGVqEggn4T4dwQI3",
-"pk_YIFWnDFts0quviE0"
-
-
-];
-// let currentApiKeyIndex = 0; // 這個變數不再需要，可以刪除或註解掉
-const API_URL = "https://gen.pollinations.ai/v1/chat/completions";
+// === 修改後的代碼 ===
+// API Key 已移至後端 (Google Apps Script) 管理，前端無需保留
+const API_URL = "https://script.google.com/macros/s/AKfycbw3GLUM12ls3PhST5TkimLZvZwQx2H4RG8g2SbZiMJmuxg3HqsO_d13kPU4AnKpxi2P6A/exec";
 const MODEL = "deepseek";
 
 // 懸浮窗狀態管理
@@ -2254,23 +2246,14 @@ translateBtn.disabled = false;
 aiSearchBtn.disabled = false;
 }
 
-// --- API Calling Function (修訂版) ---
+// === 修改後的 callApi 函式 ===
+// === 修改後的 callApi 函式 (顯示 Provider 來源版) ===
 async function callApi(prompt) {
-    // 檢查 API_KEYS 陣列是否為空
-    if (API_KEYS.length === 0 || !API_KEYS[0]) {
-        throw new Error('請在 API_KEYS 陣列中設定至少一個有效的 API Key。');
-    }
-
-    // 從 API_KEYS 陣列中隨機抽取一個 KEY
-    const apiKey = API_KEYS[Math.floor(Math.random() * API_KEYS.length)];
-
     try {
         const response = await fetch(API_URL, {
             method: 'POST',
-            mode: 'cors', // 確保跨域請求正確
             headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${apiKey}`
+                'Content-Type': 'text/plain;charset=utf-8'
             },
             body: JSON.stringify({
                 model: MODEL,
@@ -2278,35 +2261,35 @@ async function callApi(prompt) {
                     role: "user",
                     content: prompt
                 }],
-                // 調整 temperature，部分 DeepSeek 節點對 0.5 較敏感，0.7 較為通用
-                temperature: 0.7, 
-                max_tokens: 4096,
-                // ★★★ 關鍵修訂：加入隨機 Seed ★★★
-                // Pollinations 經常因為缺少此參數或緩存問題回傳 400
+                temperature: 0.7,
+                max_tokens: 4096, // 這裡保持 4096，配合上一輪的「節錄」策略
                 seed: Math.floor(Math.random() * 1000000) 
             })
         });
 
-        // ★★★ 關鍵修訂：解析 400 錯誤的具體內容 ★★★
         if (!response.ok) {
             let errorDetails = "";
             try {
-                // 嘗試讀取後端回傳的錯誤文字
                 errorDetails = await response.text(); 
             } catch (e) {
                 errorDetails = "無法讀取錯誤詳細資訊";
             }
-            
             console.error(`API 請求失敗詳細資訊 (Status ${response.status}):`, errorDetails);
-            
-            // 如果錯誤訊息包含 "model"，可能是後端暫時找不到該模型映射
             throw new Error(`API 請求失敗 (${response.status}): ${errorDetails}`);
         }
 
         const data = await response.json();
         
+        // ★★★ 關鍵修改：在這裡把後端傳回來的 Provider 資訊印出來 ★★★
+        if (data._provider_log) {
+            console.log(`%c🚀 [API 來源] ${data._provider_log}`, "color: #00bcd4; font-weight: bold; font-size: 14px; background: #333; padding: 4px; border-radius: 4px;");
+        } else {
+            console.warn("⚠️ 未收到 Provider 資訊，請確認 GAS 腳本是否已更新並重新部署。");
+        }
+        // ★★★ 修改結束 ★★★
+
         if (data.error) {
-            throw new Error(`API 返回錯誤: ${data.error.message}`);
+            throw new Error(`API 返回錯誤: ${data.error.message || data.error}`);
         }
         
         return data;
@@ -2359,32 +2342,60 @@ console.error("所有 JSON API 呼叫嘗試均失敗。");
 throw lastError || new Error(`經過 ${retries} 次重試後，所有 JSON API 呼叫均失敗。`);
 }
 
+// === 修改後的 generateProse 函數 (控制篇幅版) ===
 async function generateProse() {
-const userPromptText = aiPromptTextarea.value.trim();
-const historyTitles = state.history.map(item => item.title).filter(t => !t.startsWith('手動輸入'));
-const promptInstruction = userPromptText ? `用戶的個性化主題要求： "${userPromptText}"。` : '請隨機推薦一篇符合上述難度的文章。';
-const systemPrompt = `你是一位精通中國古籍的學者。你的任務是根據用戶要求，從浩瀚的文言文典籍中，找出一篇真實存在的短篇章。
-用戶的文學鑑賞難度偏好（1星最淺白，5星最艱深）：${state.difficulty}顆星。
-${promptInstruction}
-已閱覽過的文章標題（請勿重複推薦）：[${historyTitles.join(', ')}]
-重要指示：
-1. 你必須找出現實世界中，由真實作家所寫的文言文作品。禁止虛構內容。
-2. 節錄の段落長度需適中，適合一次閱讀完畢。
-3. 你的回傳內容必須嚴格遵循以下 JSON 格式，不要包含任何 markdown 語法或額外說明。
-4. 所有文字都必須是繁體中文。
-JSON 格式如下：
-{
-"title": "作品標題",
-"author": "作家姓名",
-"content": "完整的文言文節錄段落"
-}`;
-const article = await callApiWithRetry(systemPrompt, 3);
-if (article && typeof article.title === 'string' && typeof article.content === 'string' && typeof article.author === 'string') {
-return { ...article, isManual: false };
-}
-throw new Error("API 返回的 JSON 物件結構不正確。");
-}
+    const userPromptText = aiPromptTextarea.value.trim();
+    const historyTitles = state.history.map(item => item.title).filter(t => !t.startsWith('手動輸入'));
+    
+    let selectionInstruction = "";
+    if (userPromptText) {
+        selectionInstruction = `用戶希望尋找的主題或關鍵詞是：「${userPromptText}」。請從候選清單中，挑選一篇內容最相關的文章。`;
+    } else {
+        selectionInstruction = `用戶沒有指定主題，請從候選清單中，隨機推薦一篇經典文章。`;
+    }
 
+    // ★★★ 關鍵修改：在 Prompt 中加入強制的節錄指令 ★★★
+    const systemPrompt = `你是一位精通中國古籍的學者。你的任務是從指定的《古文觀止》篇章清單中，為用戶挑選一篇合適的文章。
+
+【候選篇章清單】：
+${JSON.stringify(GUWEN_LIST)}
+
+【用戶偏好】：
+1. 難度偏好：${state.difficulty}顆星。
+2. ${selectionInstruction}
+3. 已閱覽過的文章：[${historyTitles.join(', ')}]
+
+【重要指示】：
+1. 必須從上述清單中選擇標題。
+2. **篇幅控制（極重要）：** 
+   由於系統需要對每一個字進行深度分析，**輸出的文言文內容絕對不能超過 280 個字**。
+   - 如果選中的文章很短（如《陋室銘》），請提供全文。
+   - 如果選中的文章很長（如《鄭伯克段于鄢》、《出師表》），**請務必進行「語意完整的節錄」**。
+   - **節錄要求**：選取文章中最具代表性、敘事完整的一段（例如開頭至第一個轉折，或中間某個完整的對話場景）。**確保節錄的開頭和結尾在語意上是完整的**，不要在句子中間突然切斷。
+
+3. 你的回傳內容必須嚴格遵循以下 JSON 格式：
+{
+"title": "作品標題（必須完全匹配清單中的名稱，如果是節錄，標題保持原名即可）",
+"author": "作家姓名",
+"content": "控制在280字以內的完整文言文節錄"
+}`;
+
+    const article = await callApiWithRetry(systemPrompt, 3);
+    
+    if (article && typeof article.title === 'string' && typeof article.content === 'string' && typeof article.author === 'string') {
+        const matchedTitle = GUWEN_LIST.find(t => article.title.includes(t) || t.includes(article.title));
+        if (matchedTitle) {
+            article.title = matchedTitle;
+        }
+        // 如果是節錄，可以在標題後標註 (可選)
+        if (article.content.length > 50 && article.content.length < 500) { 
+             // 這裡不做額外處理，保持原標題
+        }
+        return { ...article, isManual: false };
+    }
+    throw new Error("API 返回的 JSON 物件結構不正確。");
+}
+	
 async function generateIntroductions(title, author) {
 const prompt = `你是一個負責生成 JSON 資料的 AI。根據以下提供的作品標題和作者，生成一段作者簡介和文章簡介。
 作品標題: "${title}"
@@ -3626,6 +3637,60 @@ oscillator.stop(now + 0.4);
 
 
     <script>
+
+
+
+// === 新增：古文觀止篇章清單 (已過濾掉卷目與序言) ===
+const GUWEN_LIST = [
+    "鄭伯克段于鄢", "周鄭交質", "石碏諫寵州吁", "臧僖伯諫觀魚", "鄭莊公戒飭守臣",
+    "臧哀伯諫納郜鼎", "季梁諫追楚師", "曹劌論戰", "齊桓公伐楚盟屈完", "宮之奇諫假道",
+    "齊桓下拜受胙", "陰飴甥對秦伯", "子魚論戰", "寺人披見文公", "介之推不言祿",
+    "展喜犒師", "燭之武退秦師", "蹇叔哭師", "鄭子家告趙宣子", "王孫滿對楚子",
+    "齊國佐不辱命", "楚歸晉知罃", "呂相絕秦", "駒支不屈于晉", "祁奚請免叔向",
+    "子產告范宣子輕幣", "晏子不死君難", "季札觀周樂", "子產壞晉館垣", "子產論尹何為邑",
+    "子產卻楚逆女以兵", "子革對靈王", "子產論政寬猛", "吳許越成", "祭公諫征犬戎",
+    "召公諫厲王止謗", "襄王不許請隧", "單子知陳必亡", "展禽論祀爰居", "里革斷罟匡君",
+    "敬姜論勞逸", "叔向賀貧", "王孫圉論楚寶", "諸稽郢行成于吳", "申胥諫許越成",
+    "春王正月", "宋人及楚人平", "吳子使札來聘", "虞師晉師滅夏陽", "晉獻公殺世子申生",
+    "曾子易簀", "有子之言似夫子", "公子重耳對秦客", "杜蕢揚觶", "晉獻文子成室",
+    "蘇秦以連橫說秦", "司馬錯論伐蜀", "范雎說秦王", "鄒忌諷齊王納諫", "顏斶說齊王",
+    "馮煖客孟嘗君", "趙威后問齊使", "莊辛論幸臣", "觸讋說趙太后", "魯仲連義不帝秦",
+    "魯共公擇言", "唐雎說信陵君", "唐雎不辱使命", "樂毅報燕王書", "李斯諫逐客書",
+    "卜居", "宋玉對楚王問", "五帝本紀贊", "項羽本紀贊", "秦楚之際月表",
+    "高祖功臣侯年表", "孔子世家贊", "外戚世家序", "伯夷列傳", "管晏列傳",
+    "屈原列傳", "酷吏列傳序", "游俠列傳序", "滑稽列傳", "貨殖列傳序",
+    "太史公自序", "報任安書", "高帝求賢詔", "文帝議佐百姓詔", "景帝令二千石修職詔",
+    "武帝求茂材異等詔", "賈誼過秦論上", "賈誼治安策一", "鼂錯論貴粟疏", "鄒陽獄中上梁王書",
+    "司馬相如上書諫獵", "李陵答蘇武書", "路溫舒尚德緩刑書", "楊惲報孫會宗書", "光武帝臨淄勞耿弇",
+    "馬援戒兄子嚴敦書", "諸葛亮前出師表", "諸葛亮後出師表", "陳情表", "蘭亭集序",
+    "歸去來辭", "桃花源記", "五柳先生傳", "北山移文", "諫太宗十思疏",
+    "為徐敬業討武曌檄", "滕王閣序", "與韓荊州書", "春夜宴桃李園序", "弔古戰場文",
+    "陋室銘", "阿房宮賦", "原道", "原毀", "獲麟解",
+    "雜說一", "雜說四", "師說", "進學解", "圬者王承福傳",
+    "諱辯", "爭臣論", "後十九日復上宰相書", "後廿九日復上宰相書", "與于襄陽書",
+    "與陳給事書", "應科目時與人書", "送孟東野序", "送李愿歸盤谷序", "送董邵南序",
+    "送楊少尹序", "送石處士序", "送溫處士赴河陽軍序", "祭十二郎文", "祭鱷魚文",
+    "柳子厚墓誌銘", "駁復讎議", "桐葉封弟辨", "箕子碑", "捕蛇者說",
+    "種樹郭橐駝傳", "梓人傳", "愚溪詩序", "永州韋使君新堂記", "鈷鉧潭西小丘記",
+    "小石城山記", "賀進士王參元失火書", "待漏院記", "黃岡竹樓記", "書洛陽名園記後",
+    "嚴先生祠堂記", "岳陽樓記", "諫院題名記", "義田記", "袁州州學記",
+    "朋黨論", "縱囚論", "釋祕演詩集序", "梅聖俞詩集序", "送楊寘序",
+    "五代史伶官傳序", "五代史宦者傳論", "相州晝錦堂記", "豐樂亭記", "醉翁亭記",
+    "秋聲賦", "祭石曼卿文", "瀧岡阡表", "管仲論", "辨奸論",
+    "心術", "張益州畫像記", "刑賞忠厚之至論", "范增論", "留侯論",
+    "賈誼論", "鼂錯論", "上梅直講書", "喜雨亭記", "凌虛臺記",
+    "超然臺記", "放鶴亭記", "石鐘山記", "潮州韓文公廟碑", "乞校正陸贄奏議進御劄子",
+    "前赤壁賦", "後赤壁賦", "三槐堂銘", "方山子傳", "六國論",
+    "上樞密韓太尉書", "黃州快哉亭記", "寄歐陽舍人書", "贈黎安二生序", "讀孟嘗君傳",
+    "同學一首別子固", "遊褒禪山記", "泰州海陵縣主簿許君墓誌銘", "送天台陳庭學序", "閱江樓記",
+    "司馬季主論卜", "賣柑者言", "深慮論", "豫讓論", "親政篇",
+    "尊經閣記", "象祠記", "瘞旅文", "信陵君救趙論", "報劉一丈書",
+    "吳山圖記", "滄浪亭記", "青霞先生文集序", "藺相如完璧歸趙論", "徐文長傳",
+    "五人墓碑記"
+];
+
+
+		
 
         // ===============================================================
 // === [神思通用組件] 權限攔截器 & 莫蘭迪提示窗 (含登入連結) ===
