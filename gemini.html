@@ -1726,7 +1726,7 @@ transform: scale(1.1);
 </div>
 <div class="ai-mode-switch" id="ai-mode-switch" role="group" aria-label="AI 模式切換">
     <button type="button" class="ai-mode-option active" data-ai-mode="api">
-        <i class="fas fa-bolt"></i> 自動 API
+        <i class="fas fa-bolt"></i> 網站中直接生成
     </button>
     <button type="button" class="ai-mode-option" data-ai-mode="gemini_web">
         <i class="fas fa-external-link-alt"></i> Gemini 網頁版
@@ -2565,7 +2565,7 @@ function setAiMode(mode) {
         localStorage.setItem(AI_MODE_KEY, aiMode);
     } catch (e) {}
     updateAiModeUI();
-    showToast(aiMode === 'api' ? '已切換至：自動 API 模式' : '已切換至：Gemini 網頁版模式');
+    showToast(aiMode === 'api' ? '已切換至：網站中直接生成模式' : '已切換至：Gemini 網頁版模式');
 }
 
 function updateAiModeUI() {
@@ -3496,17 +3496,24 @@ this.classList.toggle('revealed');
 }
 
 
+function cleanMarkdownText(str) {
+if (!str) return '';
+return String(str).replace(/\*\*/g, '').replace(/\*/g, '').trim();
+}
+
 function formatIntroHtml(intros) {
 if (!intros || (!intros.authorIntro && !intros.articleIntro)) return '';
-const authorHtml = intros.authorIntro ? `
+const authorText = cleanMarkdownText(intros.authorIntro);
+const articleText = cleanMarkdownText(intros.articleIntro);
+const authorHtml = authorText ? `
 <div class="introduction-section">
 <div class="introduction-title"><i class="fas fa-user-edit"></i> 作者簡介</div>
-<div class="introduction-content">${intros.authorIntro.replace(/\n/g, '<br>')}</div>
+<div class="introduction-content">${authorText.replace(/\n/g, '<br>')}</div>
 </div>` : '';
-const articleHtml = intros.articleIntro ? `
+const articleHtml = articleText ? `
 <div class="introduction-section">
 <div class="introduction-title"><i class="fas fa-file-alt"></i> 文章簡介</div>
-<div class="introduction-content">${intros.articleIntro.replace(/\n/g, '<br>')}</div>
+<div class="introduction-content">${articleText.replace(/\n/g, '<br>')}</div>
 </div>` : '';
 return `<div class="introduction-wrapper">${authorHtml}${articleHtml}</div>`;
 }
@@ -3525,21 +3532,25 @@ console.warn('Skipping malformed translation block:', block);
 return;
 }
 
-currentOriginalTexts.push(block.original);
+currentOriginalTexts.push(cleanOriginal);
 
 const breakdownHtml = block.breakdown.map(line => {
-const parts = line.replace(/^\*+/, '').trim().split(/:|：/);
-if (parts.length >= 2) {
-const charPart = parts[0].trim().replace(/\*\*(.*?)\*\*/g, '$1');
-const explanationPart = parts.slice(1).join(':').trim();
+const cleanedLine = cleanMarkdownText(line).replace(/^\s*[-•·]\s*/, '').replace(/^\d+\.\s*/, '').trim();
+const colonMatch = cleanedLine.match(/[:：]/);
+if (colonMatch) {
+const splitIdx = colonMatch.index;
+const charPart = cleanedLine.slice(0, splitIdx).replace(/^[:：\s]+|[:：\s]+$/g, '').trim();
+const explanationPart = cleanedLine.slice(splitIdx + 1).replace(/^[:：\s]+/, '').trim();
 return `<div class="character-item">
 <span class="character">${charPart}</span><span class="explanation">：${explanationPart}</span>
 </div>`;
 }
-return `<div>${line}</div>`;
+return `<div>${cleanedLine}</div>`;
 }).join('');
 
-const translationSentences = block.translation.replace(/\n/g, '<br>').split('<br>').filter(s => s.trim());
+const cleanOriginal = cleanMarkdownText(block.original);
+const cleanTranslation = cleanMarkdownText(block.translation);
+const translationSentences = cleanTranslation.replace(/\n/g, '<br>').split('<br>').filter(s => s.trim());
 const translationHtml = translationSentences.map(sentence =>
 `<div class="sentence-container"><span class="hidden-text">${sentence.trim()}</span></div>`
 ).join('');
@@ -3547,7 +3558,7 @@ const translationHtml = translationSentences.map(sentence =>
 htmlOutput += `
 <div class="translation-block">
 <div class="original-title"><i class="fas fa-scroll"></i> 原文</div>
-<div class="original-text">${block.original.replace(/\n/g, '<br>')}</div>
+<div class="original-text">${cleanOriginal.replace(/\n/g, '<br>')}</div>
 
 <div class="translation-title"><i class="fas fa-language"></i> 語譯</div>
 <div class="translation-text">${translationHtml}</div>
