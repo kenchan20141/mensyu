@@ -3532,6 +3532,8 @@ console.warn('Skipping malformed translation block:', block);
 return;
 }
 
+const cleanOriginal = cleanMarkdownText(block.original);
+const cleanTranslation = cleanMarkdownText(block.translation);
 currentOriginalTexts.push(cleanOriginal);
 
 const breakdownHtml = block.breakdown.map(line => {
@@ -3548,8 +3550,6 @@ return `<div class="character-item">
 return `<div>${cleanedLine}</div>`;
 }).join('');
 
-const cleanOriginal = cleanMarkdownText(block.original);
-const cleanTranslation = cleanMarkdownText(block.translation);
 const translationSentences = cleanTranslation.replace(/\n/g, '<br>').split('<br>').filter(s => s.trim());
 const translationHtml = translationSentences.map(sentence =>
 `<div class="sentence-container"><span class="hidden-text">${sentence.trim()}</span></div>`
