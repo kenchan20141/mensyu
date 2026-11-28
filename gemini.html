@@ -3544,7 +3544,7 @@ const splitIdx = colonMatch.index;
 const charPart = cleanedLine.slice(0, splitIdx).replace(/^[:：\s]+|[:：\s]+$/g, '').trim();
 const explanationPart = cleanedLine.slice(splitIdx + 1).replace(/^[:：\s]+/, '').trim();
 return `<div class="character-item">
-<span class="character">${charPart}</span><span class="explanation">：${explanationPart}</span>
+<span class="character">${charPart}</span><span class="explanation">${explanationPart}</span>
 </div>`;
 }
 return `<div>${cleanedLine}</div>`;
